@@ -21,6 +21,7 @@ import { DEFAULT_SETTINGS } from './shared'
 /* ------------------------------------------------------------------ */
 
 interface InterceptorContext {
+  userId?: string
   chatId?: string
   generationType?: string
   activatedWorldInfo?: unknown[]
@@ -66,15 +67,29 @@ interface RunRecord {
 
 let settings: LoreSifterSettings = { ...DEFAULT_SETTINGS }
 let latestReport: SelectionRecord | null = null
-let lastResolved: { chatId: string | null; characterNames: string[]; personaName: string | null; bookIds: string[] } | null =
-  null
+let lastResolved: {
+  chatId: string | null
+  characterNames: string[]
+  personaName: string | null
+  bookIds: string[]
+} | null = null
 let cache: { chatId: string; messageCount: number; at: number; record: RunRecord } | null = null
 let inflight:
   | { chatId: string; messageCount: number; promise: Promise<RunRecord | null> }
   | null = null
+/**
+ * The user this worker acts for. Operator-scoped installs must pass a userId on
+ * every API call; we learn it from frontend messages, events, and interceptor
+ * contexts, then reuse it until a fresher one arrives.
+ */
+let currentUserId: string | null = null
 
 /** Characters per token, calibrated from the tokenizer once per scan. */
 let tokenRatio = 4
+
+function uid(): string | undefined {
+  return currentUserId ?? undefined
+}
 
 function log(...args: unknown[]) {
   spindle.log.info(['[LoreSifter]', ...args].join(' '))
@@ -127,6 +142,9 @@ function sanitizeSettings(patch: Partial<LoreSifterSettings>): Partial<LoreSifte
   if (typeof next.cacheTtlMs === 'number') {
     next.cacheTtlMs = Math.min(3600_000, Math.max(10_000, next.cacheTtlMs))
   }
+  if (typeof next.selectorModel === 'string') {
+    next.selectorModel = next.selectorModel.trim()
+  }
   return next as Partial<LoreSifterSettings>
 }
 
@@ -159,11 +177,12 @@ async function pushState() {
     settings,
     selection: latestReport,
     permissions: permissionSnapshot(),
-  })
+    hasUser: Boolean(currentUserId),
+  }, uid())
 }
 
 function pushError(message: string) {
-  spindle.sendToFrontend({ type: 'error', message })
+  spindle.sendToFrontend({ type: 'error', message }, uid())
 }
 
 /* ------------------------------------------------------------------ */
@@ -178,14 +197,14 @@ async function resolveSources(contextChatId?: string): Promise<ResolvedSources> 
   } else if (contextChatId) {
     chatId = contextChatId
   } else {
-    chatId = (await spindle.chats.getActive().catch(() => null))?.id ?? null
+    chatId = (await spindle.chats.getActive(uid()).catch(() => null))?.id ?? null
   }
 
   let characterIds: string[] = []
   if (settings.sourceMode === 'linked' && settings.linkedCharacterIds.length > 0) {
     characterIds = [...settings.linkedCharacterIds]
   } else if (chatId) {
-    const chat = await spindle.chats.get(chatId).catch(() => null)
+    const chat = await spindle.chats.get(chatId, uid()).catch(() => null)
     characterIds = chat?.character_id ? [chat.character_id] : []
   }
 
@@ -193,7 +212,7 @@ async function resolveSources(contextChatId?: string): Promise<ResolvedSources> 
   if (settings.sourceMode === 'linked') {
     personaId = settings.linkedPersonaId
   } else {
-    personaId = (await spindle.personas.getActive().catch(() => null))?.id ?? null
+    personaId = (await spindle.personas.getActive(uid()).catch(() => null))?.id ?? null
   }
 
   const bookIds: string[] = []
@@ -203,14 +222,16 @@ async function resolveSources(contextChatId?: string): Promise<ResolvedSources> 
     }
   }
   if (settings.bookScope === 'all') {
-    const { data: books } = await spindle.world_books.list({ limit: 200 }).catch(() => ({ data: [] }))
+    const { data: books } = await spindle.world_books
+      .list({ limit: 200, userId: uid() })
+      .catch(() => ({ data: [] as Array<{ id: string }> }))
     for (const book of books ?? []) {
       push(book.id)
     }
   } else if (settings.bookScope === 'attached') {
     if (settings.includeGlobalBooks) {
       try {
-        for (const id of await spindle.world_books.getGlobal()) {
+        for (const id of await spindle.world_books.getGlobal(uid())) {
           push(id)
         }
       } catch (err: any) {
@@ -218,17 +239,17 @@ async function resolveSources(contextChatId?: string): Promise<ResolvedSources> 
       }
     }
     for (const charId of characterIds) {
-      const character = await spindle.characters.get(charId).catch(() => null)
+      const character = await spindle.characters.get(charId, uid()).catch(() => null)
       for (const id of character?.world_book_ids ?? []) {
         push(id)
       }
     }
     if (personaId) {
-      const book = await spindle.personas.getWorldBook(personaId).catch(() => null)
+      const book = await spindle.personas.getWorldBook(personaId, uid()).catch(() => null)
       push(book?.id)
     }
     if (chatId) {
-      const chat = await spindle.chats.get(chatId).catch(() => null)
+      const chat = await spindle.chats.get(chatId, uid()).catch(() => null)
       const attached = chat?.metadata?.chat_world_book_ids
       if (Array.isArray(attached)) {
         for (const id of attached) {
@@ -265,7 +286,10 @@ function messageText(content: unknown): string {
 /** Calibrate chars-per-token from the real tokenizer; falls back to chars/4. */
 async function calibrateTokens(messages: unknown[]): Promise<number> {
   try {
-    const count = await spindle.tokens.countMessages(messages as any, { modelSource: 'main' })
+    const count = await spindle.tokens.countMessages(messages as any, {
+      modelSource: 'main',
+      userId: uid(),
+    })
     let chars = 0
     for (const m of messages) {
       chars += messageText((m as any)?.content).length
@@ -294,29 +318,45 @@ function trimToTokens(text: string, tokenBudget: number): string {
 /* Data gathering                                                       */
 /* ------------------------------------------------------------------ */
 
-interface Gathered {
-  candidates: Candidate[]
-  constants: EntryReport[]
-  bookNames: string[]
+/**
+ * Read a chat's messages. Newer hosts accept tail/light options; older ones
+ * take the chat id only, so fall back to a local tail slice.
+ */
+async function readMessages(chatId: string): Promise<any[]> {
+  try {
+    const trimmed = await spindle.chat.getMessages(chatId, {
+      tail: settings.scanDepth,
+      light: true,
+      includeExtra: false,
+    } as any)
+    if (Array.isArray(trimmed)) {
+      return trimmed
+    }
+  } catch {
+    // Older host: options are not supported.
+  }
+  const all = await spindle.chat.getMessages(chatId)
+  return Array.isArray(all) ? all.slice(-settings.scanDepth) : []
 }
 
 /** Every selectable entry from the resolved books, plus the always-on constants. */
-async function gatherCandidates(bookIds: string[]): Promise<Gathered> {
+async function gatherCandidates(bookIds: string[]): Promise<{
+  candidates: Candidate[]
+  constants: EntryReport[]
+}> {
   const out: Candidate[] = []
   const constants: EntryReport[] = []
   const seen = new Set<string>()
-  const bookNames: string[] = []
   for (const bookId of bookIds) {
-    const book = await spindle.world_books.get(bookId).catch(() => null)
+    const book = await spindle.world_books.get(bookId, uid()).catch(() => null)
     if (!book) {
       continue
     }
-    bookNames.push(book.name)
     let offset = 0
     for (;;) {
       const { data: entries } = await spindle.world_books.entries
-        .list(bookId, { limit: 200, offset })
-        .catch(() => ({ data: [] }))
+        .list(bookId, { limit: 200, offset, userId: uid() })
+        .catch(() => ({ data: [] as any[] }))
       if (!entries || entries.length === 0) {
         break
       }
@@ -324,7 +364,12 @@ async function gatherCandidates(bookIds: string[]): Promise<Gathered> {
         if (entry.constant) {
           // Constant entries are always injected by the host; report them only.
           if (constants.length < 25) {
-            constants.push({ id: entry.id, comment: entry.comment || entry.id, reason: 'constant', source: 'constant' })
+            constants.push({
+              id: entry.id,
+              comment: entry.comment || entry.id,
+              reason: 'constant',
+              source: 'constant',
+            })
           }
           continue
         }
@@ -343,7 +388,7 @@ async function gatherCandidates(bookIds: string[]): Promise<Gathered> {
           bookName: book.name,
         })
         if (out.length >= settings.maxCandidates) {
-          return { candidates: out, constants, bookNames }
+          return { candidates: out, constants }
         }
       }
       if (entries.length < 200) {
@@ -352,7 +397,7 @@ async function gatherCandidates(bookIds: string[]): Promise<Gathered> {
       offset += 200
     }
   }
-  return { candidates: out, constants, bookNames }
+  return { candidates: out, constants }
 }
 
 /** Condensed character/persona card + recent chat for the selector prompt. */
@@ -361,13 +406,7 @@ async function buildScanContext(
   characterIds: string[],
   personaId: string | null,
 ): Promise<ScanContext> {
-  const messages = chatId
-    ? await spindle.chat.getMessages(chatId, {
-        tail: settings.scanDepth,
-        light: true,
-        includeExtra: false,
-      })
-    : []
+  const messages = chatId ? await readMessages(chatId) : []
   tokenRatio = await calibrateTokens(messages)
 
   const chatLines = messages.map((m: any) => {
@@ -378,7 +417,7 @@ async function buildScanContext(
   const characterParts: string[] = []
   const characterNames: string[] = []
   for (const charId of characterIds) {
-    const character = await spindle.characters.get(charId).catch(() => null)
+    const character = await spindle.characters.get(charId, uid()).catch(() => null)
     if (!character) {
       continue
     }
@@ -401,7 +440,7 @@ async function buildScanContext(
 
   let personaText = ''
   if (personaId) {
-    const persona = await spindle.personas.get(personaId).catch(() => null)
+    const persona = await spindle.personas.get(personaId, uid()).catch(() => null)
     if (persona) {
       personaText = `The user plays the persona "${persona.name}" (${persona.title || 'no title'}).`
     }
@@ -414,11 +453,6 @@ async function buildScanContext(
     bookIds: lastResolved?.bookIds ?? [],
   }
   return { characterText: characterParts.join('\n\n'), personaText, chatLines }
-}
-
-async function countMessages(chatId: string): Promise<number> {
-  const messages = await spindle.chat.getMessages(chatId, { light: true })
-  return messages.length
 }
 
 /* ------------------------------------------------------------------ */
@@ -511,12 +545,36 @@ function parseSelection(raw: string, candidates: Candidate[]): ResolvedEntry[] {
   return out
 }
 
+/**
+ * Run the selector. A custom model goes through generate.raw with the
+ * connection's provider; otherwise quiet uses the connection as configured.
+ */
 async function callSelector(messages: unknown[], signal?: AbortSignal): Promise<string> {
+  const userId = uid()
+  const base = { messages: messages as any, ...(signal ? { signal } : {}) }
+  if (settings.selectorModel) {
+    const connection = settings.selectorConnectionId
+      ? await spindle.connections.get(settings.selectorConnectionId, userId).catch(() => null)
+      : null
+    if (connection) {
+      const response = (await spindle.generate.raw({
+        type: 'raw',
+        // The host accepts provider/model on raw calls even though the public
+        // type omits them; it resolves them from the connection when blank.
+        provider: connection.provider || '',
+        model: settings.selectorModel,
+        connection_id: connection.id,
+        userId,
+        ...base,
+      } as any)) as { content?: string }
+      return String(response?.content ?? '')
+    }
+  }
   const response = (await spindle.generate.quiet({
     type: 'quiet',
-    messages: messages as any,
     ...(settings.selectorConnectionId ? { connection_id: settings.selectorConnectionId } : {}),
-    ...(signal ? { signal } : {}),
+    userId,
+    ...base,
   })) as { content?: string }
   return String(response?.content ?? '')
 }
@@ -529,7 +587,8 @@ async function callSelector(messages: unknown[], signal?: AbortSignal): Promise<
 function hostActivatedReport(context: InterceptorContext): EntryReport[] {
   const out: EntryReport[] = []
   for (const item of context.activatedWorldInfo ?? []) {
-    const id = (item as any)?.id ?? (item as any)?.entry_id ?? (typeof item === 'string' ? item : null)
+    const id =
+      (item as any)?.id ?? (item as any)?.entry_id ?? (typeof item === 'string' ? item : null)
     if (typeof id !== 'string') {
       continue
     }
@@ -562,7 +621,12 @@ function toReport(run: RunRecord, activated: EntryReport[]): SelectionRecord {
     hostConstant: run.constants,
     skippedDuplicate: run.entries
       .filter((e) => activatedIds.has(e.id))
-      .map((e) => ({ id: e.id, comment: e.comment, reason: 'already injected by the host', source: 'duplicate' })),
+      .map((e) => ({
+        id: e.id,
+        comment: e.comment,
+        reason: 'already injected by the host',
+        source: 'duplicate',
+      })),
     candidateCount: run.candidateCount,
     error: run.error,
   }
@@ -580,15 +644,27 @@ async function runSelection(
 ): Promise<RunRecord | null> {
   const started = Date.now()
   try {
+    if (!currentUserId) {
+      return {
+        chatId,
+        messageCount,
+        at: started,
+        durationMs: 0,
+        entries: [],
+        constants: [],
+        candidateCount: 0,
+        error: 'Waiting for your user session. Open the chat once, then press Rescan.',
+      }
+    }
     const sources = await resolveSources(chatId)
-    if (!sources.chatId && !sources.bookIds.length) {
+    if (!sources.chatId && sources.bookIds.length === 0) {
       const error = 'No chat or lorebook in scope. Check the Sources settings.'
       debug(error)
       return {
         chatId,
         messageCount,
         at: started,
-        durationMs: Date.now() - started,
+        durationMs: 0,
         entries: [],
         constants: [],
         candidateCount: 0,
@@ -614,7 +690,9 @@ async function runSelection(
         entries: [],
         constants: gathered.constants,
         candidateCount: 0,
-        error: ctx ? 'No candidate lorebook entries in the selected books.' : 'Could not read the chat.',
+        error: ctx
+          ? 'No selectable lorebook entries in the chosen books. Switch Sources → Lorebooks to "All books", or attach a lorebook to the character or chat.'
+          : 'Could not read the chat.',
       }
     }
     const raw = await callSelector(buildSelectorMessages(ctx, gathered.candidates), signal)
@@ -695,12 +773,12 @@ function backgroundScan(reason: string) {
       return
     }
     try {
-      const chat = await spindle.chats.getActive().catch(() => null)
+      const chat = await spindle.chats.getActive(uid()).catch(() => null)
       if (!chat) {
         return
       }
-      const total = await countMessages(chat.id)
-      await getSelection(chat.id, total, reason)
+      const messages = await readMessages(chat.id)
+      await getSelection(chat.id, messages.length, reason)
     } catch (err: any) {
       debug(`background scan skipped: ${err?.message ?? err}`)
     }
@@ -714,7 +792,8 @@ function backgroundScan(reason: string) {
 function activatedEntryIds(context: InterceptorContext): Set<string> {
   const out = new Set<string>()
   for (const item of context.activatedWorldInfo ?? []) {
-    const id = (item as any)?.id ?? (item as any)?.entry_id ?? (typeof item === 'string' ? item : null)
+    const id =
+      (item as any)?.id ?? (item as any)?.entry_id ?? (typeof item === 'string' ? item : null)
     if (typeof id === 'string') {
       out.add(id)
     }
@@ -728,6 +807,9 @@ spindle.registerInterceptor(
       return messages
     }
     const context = (rawContext ?? {}) as InterceptorContext
+    if (context.userId && context.userId !== currentUserId) {
+      currentUserId = context.userId
+    }
     const chatId = context.chatId
     if (!chatId) {
       return messages
@@ -736,7 +818,8 @@ spindle.registerInterceptor(
       return messages
     }
     try {
-      const total = await countMessages(chatId)
+      const all = await readMessages(chatId)
+      const total = all.length
       const record = await getSelection(chatId, total, 'interceptor', context.signal)
       if (!record || record.entries.length === 0) {
         if (record) {
@@ -780,8 +863,22 @@ spindle.registerInterceptor(
 /* ------------------------------------------------------------------ */
 
 // Prefetch for swipes / regenerates / continues, where the message count is unchanged.
-spindle.on('GENERATION_ENDED', () => backgroundScan('GENERATION_ENDED'))
-spindle.on('CHAT_SWITCHED', () => {
+// Every handler also learns the acting user id, which operator-scoped installs need.
+spindle.on('GENERATION_ENDED', (_payload: unknown, userId?: string) => {
+  if (userId) {
+    currentUserId = userId
+  }
+  backgroundScan('GENERATION_ENDED')
+})
+spindle.on('MESSAGE_SENT', (_payload: unknown, userId?: string) => {
+  if (userId) {
+    currentUserId = userId
+  }
+})
+spindle.on('CHAT_SWITCHED', (_payload: unknown, userId?: string) => {
+  if (userId) {
+    currentUserId = userId
+  }
   cache = null
   backgroundScan('CHAT_SWITCHED')
 })
@@ -791,6 +888,9 @@ spindle.on('CHAT_SWITCHED', () => {
 /* ------------------------------------------------------------------ */
 
 spindle.onFrontendMessage(async (payload: any, userId?: string) => {
+  if (userId) {
+    currentUserId = userId
+  }
   const message = payload as FrontendMessage
   if (!message || typeof message.type !== 'string') {
     return
@@ -801,7 +901,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       break
     case 'list_options': {
       const options = await buildSourceOptions()
-      spindle.sendToFrontend({ type: 'options', options }, userId)
+      spindle.sendToFrontend({ type: 'options', options }, uid())
       break
     }
     case 'save_settings': {
@@ -809,13 +909,13 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       break
     }
     case 'rescan': {
-      const chat = await spindle.chats.getActive().catch(() => null)
+      const chat = await spindle.chats.getActive(uid()).catch(() => null)
       if (!chat) {
         pushError('No active chat to scan.')
         break
       }
-      const total = await countMessages(chat.id)
-      const record = await getSelection(chat.id, total, 'manual-rescan')
+      const messages = await readMessages(chat.id)
+      const record = await getSelection(chat.id, messages.length, 'manual-rescan')
       if (record) {
         latestReport = toReport(record, [])
       }
@@ -827,14 +927,14 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
 
 async function buildSourceOptions(): Promise<SourceOptions> {
   const [chats, characters, books] = await Promise.all([
-    spindle.chats.list({ limit: 100 }).catch(() => null),
-    spindle.characters.list({ limit: 200 }).catch(() => null),
-    spindle.world_books.list({ limit: 200 }).catch(() => null),
+    spindle.chats.list({ limit: 100, userId: uid() }).catch(() => null),
+    spindle.characters.list({ limit: 200, userId: uid() }).catch(() => null),
+    spindle.world_books.list({ limit: 200, userId: uid() }).catch(() => null),
   ])
   let personas: Array<{ id: string; label: string }> = []
   let personasAvailable = true
   try {
-    const { data } = await spindle.personas.list({ limit: 100 })
+    const { data } = await spindle.personas.list({ limit: 100, userId: uid() })
     personas = (data ?? []).map((p) => ({ id: p.id, label: `${p.name}${p.title ? ` — ${p.title}` : ''}` }))
   } catch {
     personasAvailable = false
@@ -842,7 +942,7 @@ async function buildSourceOptions(): Promise<SourceOptions> {
   const bookList: SourceOptions['books'] = []
   for (const book of books?.data ?? []) {
     const { total } = await spindle.world_books.entries
-      .list(book.id, { limit: 1 })
+      .list(book.id, { limit: 1, userId: uid() })
       .catch(() => ({ total: 0 }))
     bookList.push({ id: book.id, label: book.name, entryCount: total ?? 0 })
   }

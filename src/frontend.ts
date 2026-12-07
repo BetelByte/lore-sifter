@@ -1,7 +1,7 @@
 /**
  * Lore Sifter — frontend module.
- * Settings drawer tab: enable/disable, pick the selector connection, tune the scan,
- * link chats/characters/personas/books, and inspect what went into the prompt.
+ * Settings drawer tab: enable/disable, pick the selector connection and model, tune
+ * the scan, link chats/characters/personas/books, and inspect what went into the prompt.
  */
 import type { SpindleFrontendContext } from 'lumiverse-spindle-types'
 import type {
@@ -28,96 +28,99 @@ export function setup(ctx: SpindleFrontendContext) {
   })
 
   const removeStyle = ctx.dom.addStyle(`
-    .ls-panel { padding: 2px 2px 28px; font-size: 13px; color: var(--lumiverse-text); }
-    .ls-head { display: flex; align-items: center; gap: 8px; padding: 6px 2px 12px; }
-    .ls-head .ls-name { font-weight: 700; font-size: 16px; }
-    .ls-pill { margin-left: auto; font-size: 11px; padding: 3px 10px; border-radius: 999px;
+    .ls-panel { padding: 4px 12px 40px; font-size: 14px; color: var(--lumiverse-text); }
+    .ls-head { display: flex; align-items: center; gap: 10px; padding: 8px 0 16px; }
+    .ls-head .ls-name { font-weight: 700; font-size: 18px; }
+    .ls-pill { margin-left: auto; font-size: 12px; padding: 5px 12px; border-radius: 999px;
       border: 1px solid var(--lumiverse-border); background: var(--lumiverse-fill);
       color: var(--lumiverse-text-muted); white-space: nowrap; }
     .ls-pill.ls-ok { color: #34d399; border-color: rgba(52,211,153,.45); }
     .ls-pill.ls-err { color: #f87171; border-color: rgba(248,113,113,.45); }
     .ls-pill.ls-busy { color: #fbbf24; border-color: rgba(251,191,36,.45); }
 
-    .ls-error { display: none; padding: 10px 12px; margin: 0 2px 12px; font-size: 12px;
+    .ls-error { display: none; padding: 12px 14px; margin: 0 0 14px; font-size: 13px;
       border-radius: var(--lumiverse-radius); border: 1px solid rgba(248,113,113,.5);
       background: rgba(248,113,113,.12); color: var(--lumiverse-text); }
     .ls-error.ls-on { display: block; }
-    .ls-error b { display: block; color: #f87171; margin-bottom: 2px; }
+    .ls-error b { display: block; color: #f87171; margin-bottom: 3px; font-size: 12px;
+      text-transform: uppercase; letter-spacing: .05em; }
 
-    .ls-warn { display: none; padding: 8px 12px; margin: 0 2px 12px; font-size: 12px;
+    .ls-warn { display: none; padding: 10px 14px; margin: 0 0 14px; font-size: 12px;
       border-radius: var(--lumiverse-radius); border: 1px solid var(--lumiverse-border);
       background: var(--lumiverse-fill-subtle); color: var(--lumiverse-text); }
     .ls-warn.ls-on { display: block; }
 
     .ls-card { background: var(--lumiverse-fill-subtle); border: 1px solid var(--lumiverse-border);
-      border-radius: var(--lumiverse-radius); padding: 10px 12px; margin: 0 2px 12px; }
-    .ls-card > .ls-title { font-size: 10px; font-weight: 700; letter-spacing: .08em;
-      text-transform: uppercase; color: var(--lumiverse-text-muted); margin-bottom: 8px; }
+      border-radius: 14px; padding: 4px 14px 14px; margin: 0 0 14px; }
+    .ls-card > .ls-title, .ls-card > summary.ls-title { font-size: 11px; font-weight: 700;
+      letter-spacing: .09em; text-transform: uppercase; color: var(--lumiverse-text-muted);
+      padding: 12px 0 6px; list-style: none; cursor: pointer; display: flex; align-items: center; }
+    .ls-card > summary.ls-title::after { content: '▾'; margin-left: auto; font-size: 10px; }
+    .ls-card > summary.ls-title::-webkit-details-marker { display: none; }
+    .ls-card[open] > summary.ls-title::after { content: '▴'; }
 
-    .ls-switch { position: relative; display: inline-block; width: 34px; height: 20px;
+    .ls-switch { position: relative; display: inline-block; width: 44px; height: 26px;
       flex: none; vertical-align: middle; }
     .ls-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
     .ls-switch .ls-track { position: absolute; inset: 0; border-radius: 999px;
       background: var(--lumiverse-fill); border: 1px solid var(--lumiverse-border);
       transition: background .15s; }
-    .ls-switch .ls-track::before { content: ''; position: absolute; left: 2px; top: 2px;
-      width: 14px; height: 14px; border-radius: 50%; background: var(--lumiverse-text-muted);
+    .ls-switch .ls-track::before { content: ''; position: absolute; left: 3px; top: 3px;
+      width: 18px; height: 18px; border-radius: 50%; background: var(--lumiverse-text-muted);
       transition: transform .15s, background .15s; }
     .ls-switch input:checked + .ls-track { background: #7c5cff; border-color: #7c5cff; }
-    .ls-switch input:checked + .ls-track::before { transform: translateX(14px); background: #fff; }
-    .ls-switch input:focus-visible + .ls-track { outline: 2px solid #7c5cff; outline-offset: 1px; }
+    .ls-switch input:checked + .ls-track::before { transform: translateX(18px); background: #fff; }
 
-    .ls-toggle { display: flex; align-items: center; gap: 10px; }
-    .ls-toggle .ls-label { font-weight: 600; }
-    .ls-toggle .ls-hint { font-size: 11px; color: var(--lumiverse-text-muted); margin-top: 1px; }
+    .ls-toggle { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+    .ls-toggle .ls-label { font-weight: 600; font-size: 15px; }
+    .ls-toggle .ls-hint { font-size: 12px; color: var(--lumiverse-text-muted); margin-top: 2px; }
 
-    .ls-seg { display: flex; gap: 2px; padding: 2px; background: var(--lumiverse-fill);
-      border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); }
+    .ls-seg { display: flex; gap: 3px; padding: 3px; background: var(--lumiverse-fill);
+      border: 1px solid var(--lumiverse-border); border-radius: 12px; }
     .ls-seg label { flex: 1; min-width: 0; }
     .ls-seg input { display: none; }
-    .ls-seg span { display: block; text-align: center; padding: 6px 4px; font-size: 12px;
-      border-radius: calc(var(--lumiverse-radius) - 3px); color: var(--lumiverse-text-muted);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ls-seg span { display: block; text-align: center; padding: 9px 4px; font-size: 13px;
+      border-radius: 9px; color: var(--lumiverse-text-muted); white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
     .ls-seg input:checked + span { background: var(--lumiverse-fill-subtle);
       color: var(--lumiverse-text); font-weight: 600; }
 
-    .ls-field { display: block; margin: 10px 0 0; }
-    .ls-field > .ls-cap { display: block; font-size: 11px; color: var(--lumiverse-text-muted);
-      margin-bottom: 4px; }
-    .ls-select, .ls-input { width: 100%; box-sizing: border-box; padding: 7px 9px;
-      background: var(--lumiverse-fill); color: var(--lumiverse-text); font-size: 13px;
-      border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); }
-    .ls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-    .ls-note { font-size: 11px; color: var(--lumiverse-text-muted); margin-top: 6px; }
+    .ls-field { display: block; margin: 14px 0 0; }
+    .ls-field > .ls-cap { display: block; font-size: 12px; color: var(--lumiverse-text-muted);
+      margin-bottom: 6px; }
+    .ls-select, .ls-input { width: 100%; box-sizing: border-box; padding: 10px 12px;
+      min-height: 42px; background: var(--lumiverse-fill); color: var(--lumiverse-text);
+      font-size: 14px; border: 1px solid var(--lumiverse-border); border-radius: 10px; }
+    .ls-note { font-size: 12px; color: var(--lumiverse-text-muted); margin-top: 6px; }
 
-    .ls-list { max-height: 132px; overflow-y: auto; border: 1px solid var(--lumiverse-border);
-      border-radius: var(--lumiverse-radius); background: var(--lumiverse-fill); }
-    .ls-list label { display: flex; align-items: center; gap: 8px; padding: 7px 9px;
-      font-size: 12px; border-bottom: 1px solid var(--lumiverse-border); }
+    .ls-list { max-height: 180px; overflow-y: auto; border: 1px solid var(--lumiverse-border);
+      border-radius: 10px; background: var(--lumiverse-fill); }
+    .ls-list label { display: flex; align-items: center; gap: 10px; padding: 11px 12px;
+      font-size: 13px; border-bottom: 1px solid var(--lumiverse-border); }
     .ls-list label:last-child { border-bottom: 0; }
-    .ls-list .ls-count { margin-left: auto; font-size: 10px; color: var(--lumiverse-text-muted); }
-    .ls-empty { padding: 8px 9px; font-size: 11px; color: var(--lumiverse-text-muted); }
+    .ls-list .ls-count { margin-left: auto; font-size: 11px; color: var(--lumiverse-text-muted); }
+    .ls-empty { padding: 10px 12px; font-size: 12px; color: var(--lumiverse-text-muted); }
 
-    .ls-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-    .ls-status { font-size: 11px; color: var(--lumiverse-text-muted); }
-    .ls-btn { padding: 7px 14px; font-size: 12px; font-weight: 600; color: var(--lumiverse-text);
-      background: var(--lumiverse-fill); border: 1px solid var(--lumiverse-border);
-      border-radius: var(--lumiverse-radius); cursor: pointer; }
+    .ls-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+    .ls-status { font-size: 12px; color: var(--lumiverse-text-muted); }
+    .ls-btn { width: 100%; padding: 13px 14px; font-size: 14px; font-weight: 600;
+      color: var(--lumiverse-text); background: var(--lumiverse-fill);
+      border: 1px solid var(--lumiverse-border); border-radius: 10px; cursor: pointer; }
     .ls-btn:disabled { opacity: .55; cursor: default; }
 
-    .ls-meta { font-size: 11px; color: var(--lumiverse-text-muted); margin: 2px 0 10px; }
-    .ls-group { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-      color: var(--lumiverse-text-muted); margin: 12px 0 6px; display: flex; align-items: center; gap: 6px; }
-    .ls-badge { font-size: 9px; padding: 1px 6px; border-radius: 999px; letter-spacing: .04em;
+    .ls-meta { font-size: 12px; color: var(--lumiverse-text-muted); margin: 2px 0 12px; }
+    .ls-group { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+      color: var(--lumiverse-text-muted); margin: 16px 0 8px; display: flex; align-items: center; gap: 8px; }
+    .ls-badge { font-size: 10px; padding: 2px 8px; border-radius: 999px; letter-spacing: .05em;
       text-transform: uppercase; }
-    .ls-badge.ai { color: #a78bfa; background: rgba(167,139,250,.16); }
-    .ls-badge.host { color: #38bdf8; background: rgba(56,189,248,.16); }
-    .ls-badge.const { color: #34d399; background: rgba(52,211,153,.16); }
-    .ls-badge.skip { color: #fbbf24; background: rgba(251,191,36,.16); }
-    .ls-entry { padding: 8px 10px; margin: 0 0 6px; border: 1px solid var(--lumiverse-border);
-      border-radius: var(--lumiverse-radius); background: var(--lumiverse-fill); }
-    .ls-entry .ls-t { font-weight: 600; font-size: 12px; }
-    .ls-entry .ls-r { font-size: 11px; color: var(--lumiverse-text-muted); margin-top: 2px; }
+    .ls-badge.ai { color: #a78bfa; background: rgba(167,139,250,.18); }
+    .ls-badge.host { color: #38bdf8; background: rgba(56,189,248,.18); }
+    .ls-badge.const { color: #34d399; background: rgba(52,211,153,.18); }
+    .ls-badge.skip { color: #fbbf24; background: rgba(251,191,36,.18); }
+    .ls-entry { padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--lumiverse-border);
+      border-radius: 10px; background: var(--lumiverse-fill); }
+    .ls-entry .ls-t { font-weight: 600; font-size: 13px; }
+    .ls-entry .ls-r { font-size: 12px; color: var(--lumiverse-text-muted); margin-top: 3px; }
   `)
 
   ctx.dom.inject(
@@ -146,23 +149,36 @@ export function setup(ctx: SpindleFrontendContext) {
           <span class="ls-cap">Connection profile</span>
           <select class="ls-select ls-conn"></select>
         </label>
+        <div class="ls-note ls-conn-note"></div>
+        <label class="ls-field">
+          <span class="ls-cap">Model override (blank = the connection's model)</span>
+          <input class="ls-input ls-model" type="text" placeholder="e.g. xiaomi/mimo-v2.6-pro" autocomplete="off" spellcheck="false">
+        </label>
         <div class="ls-note ls-conn-models"></div>
       </div>
 
-      <div class="ls-card">
-        <div class="ls-title">Scan</div>
-        <div class="ls-grid">
-          <label class="ls-field"><span class="ls-cap">Recent messages</span>
-            <input type="number" class="ls-input ls-scan" min="5" max="100"></label>
-          <label class="ls-field"><span class="ls-cap">Max candidates</span>
-            <input type="number" class="ls-input ls-cand" min="10" max="500"></label>
-          <label class="ls-field"><span class="ls-cap">Max injected</span>
-            <input type="number" class="ls-input ls-inject" min="1" max="20"></label>
-          <label class="ls-field"><span class="ls-cap">Message token cap</span>
-            <input type="number" class="ls-input ls-msgtok" min="25" max="4000" step="25"></label>
-          <label class="ls-field"><span class="ls-cap">Entry token cap</span>
-            <input type="number" class="ls-input ls-entrytok" min="25" max="4000" step="25"></label>
-        </div>
+      <details class="ls-card">
+        <summary class="ls-title">Scan</summary>
+        <label class="ls-field">
+          <span class="ls-cap">Recent messages fed to the selector</span>
+          <input type="number" class="ls-input ls-scan" min="5" max="100">
+        </label>
+        <label class="ls-field">
+          <span class="ls-cap">Max candidates offered</span>
+          <input type="number" class="ls-input ls-cand" min="10" max="500">
+        </label>
+        <label class="ls-field">
+          <span class="ls-cap">Max entries injected</span>
+          <input type="number" class="ls-input ls-inject" min="1" max="20">
+        </label>
+        <label class="ls-field">
+          <span class="ls-cap">Token cap per chat message</span>
+          <input type="number" class="ls-input ls-msgtok" min="25" max="4000" step="25">
+        </label>
+        <label class="ls-field">
+          <span class="ls-cap">Token cap per lore entry</span>
+          <input type="number" class="ls-input ls-entrytok" min="25" max="4000" step="25">
+        </label>
         <div class="ls-row">
           <label class="ls-switch"><input type="checkbox" class="ls-proactive"><span class="ls-track"></span></label>
           <span class="ls-hint">Allow proactive picks (scene-enriching entries)</span>
@@ -171,10 +187,10 @@ export function setup(ctx: SpindleFrontendContext) {
           <label class="ls-switch"><input type="checkbox" class="ls-debug"><span class="ls-track"></span></label>
           <span class="ls-hint">Debug logging in the server console</span>
         </div>
-      </div>
+      </details>
 
-      <div class="ls-card">
-        <div class="ls-title">Sources</div>
+      <details class="ls-card">
+        <summary class="ls-title">Sources</summary>
         <label class="ls-field">
           <span class="ls-cap">What to read</span>
           <div class="ls-seg">
@@ -182,7 +198,7 @@ export function setup(ctx: SpindleFrontendContext) {
             <label><input type="radio" name="ls-mode" value="linked" class="ls-mode-linked"><span>Linked</span></label>
           </div>
         </label>
-        <div class="ls-linked">
+        <div class="ls-linked" hidden>
           <label class="ls-field">
             <span class="ls-cap">Chat</span>
             <select class="ls-select ls-chat"></select>
@@ -204,15 +220,17 @@ export function setup(ctx: SpindleFrontendContext) {
             <label><input type="radio" name="ls-books" value="custom" class="ls-books-custom"><span>Custom</span></label>
           </div>
         </label>
-        <div class="ls-books">
-          <div class="ls-list ls-books-list" style="margin-top:10px"></div>
-          <div class="ls-row ls-global-wrap" hidden>
+        <div class="ls-books-list-wrap" hidden>
+          <div class="ls-list ls-books-list" style="margin-top:12px"></div>
+        </div>
+        <div class="ls-global-wrap" hidden>
+          <div class="ls-row">
             <label class="ls-switch"><input type="checkbox" class="ls-global"><span class="ls-track"></span></label>
             <span class="ls-hint">Also include globally active books</span>
           </div>
         </div>
         <div class="ls-note ls-resolved"></div>
-      </div>
+      </details>
 
       <div class="ls-card">
         <div class="ls-title">Last injection</div>
@@ -220,8 +238,8 @@ export function setup(ctx: SpindleFrontendContext) {
         <div class="ls-report"></div>
         <div class="ls-row">
           <button type="button" class="ls-btn ls-rescan">Rescan now</button>
-          <span class="ls-status"></span>
         </div>
+        <div class="ls-status"></div>
       </div>
     </div>
     `,
@@ -234,7 +252,9 @@ export function setup(ctx: SpindleFrontendContext) {
   const permsBox = q<HTMLElement>('[data-role="perms"]')
   const enabledBox = q<HTMLInputElement>('.ls-enabled')
   const connSelect = q<HTMLSelectElement>('.ls-conn')
+  const connNote = q<HTMLElement>('.ls-conn-note')
   const connModels = q<HTMLElement>('.ls-conn-models')
+  const modelInput = q<HTMLInputElement>('.ls-model')
   const scanInput = q<HTMLInputElement>('.ls-scan')
   const candInput = q<HTMLInputElement>('.ls-cand')
   const injectInput = q<HTMLInputElement>('.ls-inject')
@@ -246,8 +266,9 @@ export function setup(ctx: SpindleFrontendContext) {
   const chatSelect = q<HTMLSelectElement>('.ls-chat')
   const charList = q<HTMLElement>('.ls-chars')
   const personaSelect = q<HTMLSelectElement>('.ls-persona')
-  const booksList = q<HTMLElement>('.ls-books-list')
+  const booksListWrap = q<HTMLElement>('.ls-books-list-wrap')
   const globalWrap = q<HTMLElement>('.ls-global-wrap')
+  const booksList = q<HTMLElement>('.ls-books-list')
   const globalBox = q<HTMLInputElement>('.ls-global')
   const resolvedNote = q<HTMLElement>('.ls-resolved')
   const metaLine = q<HTMLElement>('.ls-meta-line')
@@ -257,8 +278,12 @@ export function setup(ctx: SpindleFrontendContext) {
 
   let local: LoreSifterSettings = { ...DEFAULT_SETTINGS }
   let options: SourceOptions | null = null
-  let connectionOptions: Array<{ id: string; label: string }> = [{ id: '', label: '(active connection)' }]
+  let connectionOptions: Array<{ id: string; label: string; model?: string }> = [
+    { id: '', label: '(active connection)' },
+  ]
   let stickyError: string | null = null
+  let lastSelection: SelectionRecord | null = null
+  let hasUser = true
   let scanning = false
 
   /* ---------------- helpers ---------------- */
@@ -301,15 +326,26 @@ export function setup(ctx: SpindleFrontendContext) {
     return row
   }
 
+  function emptyNote(text: string): HTMLElement {
+    const div = document.createElement('div')
+    div.className = 'ls-empty'
+    div.textContent = text
+    return div
+  }
+
   function setPill(state: 'ok' | 'err' | 'busy' | 'idle', text: string) {
     pill.textContent = text
     pill.className = `ls-pill ls-${state}`
   }
 
+  function currentError(): string | null {
+    return stickyError ?? lastSelection?.error ?? null
+  }
+
   function renderPill() {
     if (scanning) {
       setPill('busy', 'Scanning…')
-    } else if (stickyError || latestError()) {
+    } else if (currentError()) {
       setPill('err', 'Error')
     } else if (!local.enabled) {
       setPill('idle', 'Paused')
@@ -318,26 +354,70 @@ export function setup(ctx: SpindleFrontendContext) {
     }
   }
 
-  let lastSelection: SelectionRecord | null = null
-  function latestError(): string | null {
-    return lastSelection?.error ?? null
-  }
-
   /* ---------------- connections ---------------- */
 
   function renderConnections() {
     connSelect.replaceChildren(...connectionOptions.map((c) => option(c.label, c.id)))
-    connSelect.value = local.selectorConnectionId ?? ''
+    const wanted = local.selectorConnectionId ?? ''
+    connSelect.value = connectionOptions.some((c) => c.id === wanted) ? wanted : ''
+    const picked = connectionOptions.find((c) => c.id === connSelect.value)
+    if (picked?.id) {
+      connNote.textContent = picked.model
+        ? `Connection model: ${picked.model}`
+        : 'This connection has no model configured.'
+    } else {
+      connNote.textContent = 'Uses the connection that is active in this chat.'
+    }
+  }
+
+  /**
+   * The host store loads connection profiles lazily, so ctx.connections.list()
+   * can be empty at setup time. Read the REST endpoint the app itself uses.
+   */
+  async function loadConnections() {
+    try {
+      const response = await fetch('/api/v1/connections?limit=200', { credentials: 'include' })
+      const body = await response.json()
+      const profiles: any[] = Array.isArray(body?.data) ? body.data : []
+      connectionOptions = [
+        { id: '', label: '(active connection)' },
+        ...profiles.map((p) => ({
+          id: String(p.id),
+          label: `${p.name ?? p.id}${p.provider ? ` — ${p.provider}` : ''}`,
+          model: p.model ? String(p.model) : '',
+        })),
+      ]
+      renderConnections()
+      void loadModels(local.selectorConnectionId ?? '')
+      return
+    } catch {
+      // fall through to the host API
+    }
+    try {
+      // Typed as a promise but synchronous on this host; await covers both.
+      const profiles: any[] = (await Promise.resolve(ctx.connections?.list?.() ?? [])) ?? []
+      connectionOptions = [
+        { id: '', label: '(active connection)' },
+        ...profiles.map((p: any) => ({
+          id: String(p.id),
+          label: `${p.name ?? p.id}${p.provider ? ` — ${p.provider}` : ''}`,
+          model: p.model ? String(p.model) : '',
+        })),
+      ]
+      renderConnections()
+    } catch {
+      connNote.textContent = 'Could not list connection profiles.'
+    }
   }
 
   async function loadModels(connectionId: string) {
     if (!connectionId) {
-      connModels.textContent = 'Uses the connection that is active in this chat.'
+      connModels.textContent = ''
       return
     }
     const listModels = (ctx.connections as any)?.models
     if (typeof listModels !== 'function') {
-      connModels.textContent = 'Model list unavailable on this host.'
+      connModels.textContent = ''
       return
     }
     connModels.textContent = 'Loading models…'
@@ -345,10 +425,10 @@ export function setup(ctx: SpindleFrontendContext) {
       const models = await listModels.call(ctx.connections, connectionId)
       const names = (models ?? []).map((m: any) => m?.id ?? m?.name ?? String(m))
       connModels.textContent = names.length
-        ? `Connection model list: ${names.slice(0, 20).join(', ')}${names.length > 20 ? ', …' : ''}`
-        : 'No models reported for this connection.'
+        ? `Available: ${names.slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}`
+        : ''
     } catch {
-      connModels.textContent = 'Could not list models for this connection.'
+      connModels.textContent = ''
     }
   }
 
@@ -384,24 +464,17 @@ export function setup(ctx: SpindleFrontendContext) {
     )
   }
 
-  function emptyNote(text: string): HTMLElement {
-    const div = document.createElement('div')
-    div.className = 'ls-empty'
-    div.textContent = text
-    return div
-  }
-
   function renderSourcesVisibility() {
     const linked = local.sourceMode === 'linked'
     linkedWrap.hidden = !linked
-    booksList.hidden = local.bookScope !== 'custom'
-    if (globalWrap) {
-      globalWrap.hidden = local.bookScope !== 'attached'
-    }
-    const mode = linked ? 'linked' : 'active'
-    panel.querySelector<HTMLInputElement>(`.ls-mode-${mode}`)!.checked = true
-    const scope = local.bookScope
-    panel.querySelector<HTMLInputElement>(`.ls-books-${scope}`)!.checked = true
+    booksListWrap.hidden = local.bookScope !== 'custom'
+    globalWrap.hidden = local.bookScope !== 'attached'
+    panel.querySelector<HTMLInputElement>(
+      linked ? '.ls-mode-linked' : '.ls-mode-active',
+    )!.checked = true
+    panel.querySelector<HTMLInputElement>(
+      `.ls-books-${local.bookScope}`,
+    )!.checked = true
   }
 
   function renderResolved() {
@@ -418,11 +491,9 @@ export function setup(ctx: SpindleFrontendContext) {
       ? options?.personas.find((p) => p.id === resolved.personaName)?.label ?? 'unknown persona'
       : 'none'
     const books = resolved.bookIds.length
-      ? options && resolved.bookIds.length <= options.books.length
-        ? resolved.bookIds
-            .map((id) => options!.books.find((b) => b.id === id)?.label ?? id)
-            .join(', ')
-        : `${resolved.bookIds.length} books`
+      ? resolved.bookIds
+          .map((id) => options!.books.find((b) => b.id === id)?.label ?? id)
+          .join(', ')
       : 'none'
     resolvedNote.textContent = `Last scan read — chat: ${chatName} · characters: ${chars} · persona: ${persona} · books: ${books}`
   }
@@ -433,6 +504,7 @@ export function setup(ctx: SpindleFrontendContext) {
     if (message.type === 'state') {
       local = { ...DEFAULT_SETTINGS, ...message.settings }
       lastSelection = message.selection
+      hasUser = message.hasUser !== false
       enabledBox.checked = local.enabled
       scanInput.value = String(local.scanDepth)
       candInput.value = String(local.maxCandidates)
@@ -442,6 +514,7 @@ export function setup(ctx: SpindleFrontendContext) {
       proactiveBox.checked = local.proactive
       debugBox.checked = local.debug
       globalBox.checked = local.includeGlobalBooks
+      modelInput.value = local.selectorModel ?? ''
       renderConnections()
       renderSourcesVisibility()
       renderSourceOptions()
@@ -456,6 +529,10 @@ export function setup(ctx: SpindleFrontendContext) {
       } else {
         permsBox.classList.remove('ls-on')
       }
+      if (!hasUser) {
+        permsBox.textContent = 'Waiting for your session — open a chat once, then press Rescan.'
+        permsBox.classList.add('ls-on')
+      }
       renderError()
       renderPill()
       renderReport()
@@ -468,9 +545,9 @@ export function setup(ctx: SpindleFrontendContext) {
   }
 
   function renderError() {
-    const error = stickyError ?? latestError()
+    const error = currentError()
     if (error) {
-      errorBox.innerHTML = ''
+      errorBox.replaceChildren()
       const title = document.createElement('b')
       title.textContent = 'Last run failed'
       const body = document.createElement('span')
@@ -496,7 +573,12 @@ export function setup(ctx: SpindleFrontendContext) {
     return box
   }
 
-  function groupNode(label: string, badge: string, badgeClass: string, entries: EntryReport[]): HTMLElement | null {
+  function groupNode(
+    label: string,
+    badge: string,
+    badgeClass: string,
+    entries: EntryReport[],
+  ): HTMLElement | null {
     if (entries.length === 0) {
       return null
     }
@@ -534,19 +616,25 @@ export function setup(ctx: SpindleFrontendContext) {
     metaLine.textContent =
       `${new Date(selection.at).toLocaleTimeString()} · ${selection.durationMs} ms · ` +
       `AI injected ${injected} of ${selection.candidateCount} candidates`
+    const skippedIds = new Set(selection.skippedDuplicate.map((e) => e.id))
     const groups = [
-      groupNode('AI-selected — injected', 'ai', 'ai', selection.llmSelected.filter(
-        (e) => !selection.skippedDuplicate.some((s) => s.id === e.id),
-      )),
+      groupNode(
+        'AI-selected — injected',
+        'ai',
+        'ai',
+        selection.llmSelected.filter((e) => !skippedIds.has(e.id)),
+      ),
       groupNode('Host — keyword / vector', 'host', 'host', selection.hostActivated),
       groupNode('Host — constant', 'const', 'const', selection.hostConstant),
       groupNode('AI picked but already injected', 'skipped', 'skip', selection.skippedDuplicate),
     ].filter((n): n is HTMLElement => n !== null)
     if (groups.length === 0) {
-      reportBox.replaceChildren(Object.assign(document.createElement('div'), {
-        className: 'ls-empty',
-        textContent: 'Nothing was injected for the last scene.',
-      }))
+      reportBox.replaceChildren(
+        Object.assign(document.createElement('div'), {
+          className: 'ls-empty',
+          textContent: 'Nothing was injected for the last scene.',
+        }),
+      )
       return
     }
     reportBox.replaceChildren(...groups)
@@ -578,7 +666,16 @@ export function setup(ctx: SpindleFrontendContext) {
   )
   connSelect.addEventListener('change', () => {
     save({ selectorConnectionId: connSelect.value || null })
+    renderConnections()
     void loadModels(connSelect.value)
+  })
+  modelInput.addEventListener('change', () => {
+    const value = modelInput.value.trim()
+    modelInput.value = value
+    save({ selectorModel: value })
+    if (value) {
+      connModels.textContent = `Overriding the model with: ${value}`
+    }
   })
   panel.querySelectorAll<HTMLInputElement>('input[name="ls-mode"]').forEach((radio) => {
     radio.addEventListener('change', () => {
@@ -593,13 +690,16 @@ export function setup(ctx: SpindleFrontendContext) {
       if (!radio.checked) {
         return
       }
-      const scope = radio.value === 'attached' ? 'attached' : radio.value === 'custom' ? 'custom' : 'all'
+      const scope =
+        radio.value === 'attached' ? 'attached' : radio.value === 'custom' ? 'custom' : 'all'
       save({ bookScope: scope })
       renderSourcesVisibility()
     })
   })
   chatSelect.addEventListener('change', () => save({ linkedChatId: chatSelect.value || null }))
-  personaSelect.addEventListener('change', () => save({ linkedPersonaId: personaSelect.value || null }))
+  personaSelect.addEventListener('change', () =>
+    save({ linkedPersonaId: personaSelect.value || null }),
+  )
   charList.addEventListener('change', (event) => {
     const target = event.target as HTMLInputElement
     if (!target.dataset.id) {
@@ -658,10 +758,19 @@ export function setup(ctx: SpindleFrontendContext) {
 
   ctx.sendToBackend({ type: 'get_state' })
   ctx.sendToBackend({ type: 'list_options' })
+  void loadConnections()
   setPill('busy', 'Loading…')
+
+  // Refresh when the user opens the tab: the store may have loaded profiles since.
+  const unsubActivate = tab.onActivate(() => {
+    ctx.sendToBackend({ type: 'get_state' })
+    ctx.sendToBackend({ type: 'list_options' })
+    void loadConnections()
+  })
 
   return () => {
     unsubBackend()
+    unsubActivate()
     tab.destroy()
     removeStyle()
   }

@@ -93,6 +93,14 @@ the chars/4 heuristic when the tokenizer cannot be resolved).
 | Lorebooks | All books | All, Attached (global/character/persona/chat attachments), or Custom |
 | Also include globally active books | on | In Attached mode |
 
+## Install scopes
+
+The extension works whether it is installed for your account or globally (operator
+scope). Operator-scoped installs must pass a user id on every backend call, so the
+worker learns it from frontend messages, events, and the interceptor context, then
+reuses it. If the tab says "Waiting for your session", open a chat once and press
+Rescan.
+
 ## Development
 
 ```bash

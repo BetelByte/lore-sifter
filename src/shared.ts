@@ -14,6 +14,8 @@ export interface LoreSifterSettings {
   enabled: boolean
   /** LLM connection profile the selector uses. null = the user's active connection. */
   selectorConnectionId: string | null
+  /** Model id override. Empty = the connection's own model. */
+  selectorModel: string
 
   /** How many recent chat messages the selector sees. */
   scanDepth: number
@@ -51,6 +53,7 @@ export interface LoreSifterSettings {
 export const DEFAULT_SETTINGS: LoreSifterSettings = {
   enabled: true,
   selectorConnectionId: null,
+  selectorModel: '',
   scanDepth: 30,
   maxCandidates: 150,
   maxInjections: 8,
@@ -127,6 +130,7 @@ export type BackendMessage =
       settings: LoreSifterSettings
       selection: SelectionRecord | null
       permissions: Record<string, boolean>
+      hasUser: boolean
     }
   | { type: 'options'; options: SourceOptions }
   | { type: 'error'; message: string }
