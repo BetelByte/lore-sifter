@@ -278,6 +278,7 @@ export function setup(ctx: SpindleFrontendContext) {
 
   let local: LoreSifterSettings = { ...DEFAULT_SETTINGS }
   let options: SourceOptions | null = null
+  let stateResolved: SourceOptions['resolved'] | null = null
   let connectionOptions: Array<{ id: string; label: string; model?: string }> = [
     { id: '', label: '(active connection)' },
   ]
@@ -365,9 +366,19 @@ export function setup(ctx: SpindleFrontendContext) {
       connNote.textContent = picked.model
         ? `Connection model: ${picked.model}`
         : 'This connection has no model configured.'
-    } else {
-      connNote.textContent = 'Uses the connection that is active in this chat.'
+      return
     }
+    try {
+      const active = ctx.connections?.getActive?.()
+      if (active && !active.activeProfileId) {
+        connNote.textContent =
+          'No active profile in the app — Lore Sifter uses your default profile.'
+        return
+      }
+    } catch {
+ // fall through to the generic note
+    }
+    connNote.textContent = 'Uses the connection that is active in this chat.'
   }
 
   /**
@@ -478,7 +489,7 @@ export function setup(ctx: SpindleFrontendContext) {
   }
 
   function renderResolved() {
-    const resolved = options?.resolved
+    const resolved = stateResolved ?? options?.resolved
     if (!resolved) {
       resolvedNote.textContent = ''
       return
@@ -505,6 +516,9 @@ export function setup(ctx: SpindleFrontendContext) {
       local = { ...DEFAULT_SETTINGS, ...message.settings }
       lastSelection = message.selection
       hasUser = message.hasUser !== false
+      if (message.resolved) {
+        stateResolved = message.resolved
+      }
       enabledBox.checked = local.enabled
       scanInput.value = String(local.scanDepth)
       candInput.value = String(local.maxCandidates)

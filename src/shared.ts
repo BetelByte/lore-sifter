@@ -131,6 +131,7 @@ export type BackendMessage =
       selection: SelectionRecord | null
       permissions: Record<string, boolean>
       hasUser: boolean
+      resolved: SourceOptions['resolved']
     }
   | { type: 'options'; options: SourceOptions }
   | { type: 'error'; message: string }

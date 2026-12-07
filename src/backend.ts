@@ -178,6 +178,7 @@ async function pushState() {
     selection: latestReport,
     permissions: permissionSnapshot(),
     hasUser: Boolean(currentUserId),
+    resolved: lastResolved,
   }, uid())
 }
 
@@ -546,6 +547,25 @@ function parseSelection(raw: string, candidates: Candidate[]): ResolvedEntry[] {
 }
 
 /**
+ * The connection to use: the picked one, or — when the app has no active
+ * profile — the user's default/first profile, so quiet() never fails on a
+ * fresh install.
+ */
+async function resolveConnectionId(): Promise<string | undefined> {
+  if (settings.selectorConnectionId) {
+    return settings.selectorConnectionId
+  }
+  try {
+    const profiles = await spindle.connections.list(uid())
+    const picked = profiles.find((p) => p.is_default) ?? profiles[0]
+    return picked?.id
+  } catch (err: any) {
+    debug(`connection fallback unavailable: ${err?.message ?? err}`)
+    return undefined
+  }
+}
+
+/**
  * Run the selector. A custom model goes through generate.raw with the
  * connection's provider; otherwise quiet uses the connection as configured.
  */
@@ -553,8 +573,9 @@ async function callSelector(messages: unknown[], signal?: AbortSignal): Promise<
   const userId = uid()
   const base = { messages: messages as any, ...(signal ? { signal } : {}) }
   if (settings.selectorModel) {
-    const connection = settings.selectorConnectionId
-      ? await spindle.connections.get(settings.selectorConnectionId, userId).catch(() => null)
+    const connectionId = await resolveConnectionId()
+    const connection = connectionId
+      ? await spindle.connections.get(connectionId, userId).catch(() => null)
       : null
     if (connection) {
       const response = (await spindle.generate.raw({
@@ -570,9 +591,10 @@ async function callSelector(messages: unknown[], signal?: AbortSignal): Promise<
       return String(response?.content ?? '')
     }
   }
+  const connectionId = await resolveConnectionId()
   const response = (await spindle.generate.quiet({
     type: 'quiet',
-    ...(settings.selectorConnectionId ? { connection_id: settings.selectorConnectionId } : {}),
+    ...(connectionId ? { connection_id: connectionId } : {}),
     userId,
     ...base,
   })) as { content?: string }
